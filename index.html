@@ -1,0 +1,276 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Расписание</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:18px;
+ background:#101512;color:#fff;
+ font-family:Arial,sans-serif;
+}
+h1{font-size:27px;margin:5px 0}
+.sub{color:#89958d;margin-bottom:20px}
+.card{
+ background:#1b241e;border:1px solid #2b382f;
+ border-radius:17px;padding:16px;margin-bottom:14px;
+}
+.status{color:#9baa9f;font-size:13px}
+#current{font-size:21px;font-weight:bold;margin:9px 0}
+#timer{font-size:35px;font-weight:bold;color:#64e58a}
+#progress{height:7px;background:#303b33;border-radius:10px;margin-top:12px;overflow:hidden}
+#bar{height:100%;width:0;background:#64e58a}
+.days{display:flex;gap:7px;overflow-x:auto;margin:15px 0}
+.day{
+ flex:1;min-width:43px;padding:12px 5px;
+ border:0;border-radius:12px;background:#222d25;
+ color:white;font-weight:bold;
+}
+.day.active{background:#64e58a;color:#102016}
+.lesson{
+ display:flex;justify-content:space-between;align-items:center;
+ padding:14px;margin:9px 0;background:#202a23;
+ border-radius:13px;border:1px solid transparent;
+}
+.lesson.now{border-color:#64e58a;background:#24392b}
+.lesson strong{display:block;margin-bottom:5px}
+.small{font-size:12px;color:#9baa9f}
+.actions button{margin-left:4px}
+button{
+ border:0;border-radius:10px;padding:10px;
+ background:#334238;color:white;font-weight:bold;
+}
+.green{background:#64e58a;color:#102016}
+input{
+ width:100%;padding:13px;margin:6px 0 12px;
+ border:1px solid #39483d;border-radius:10px;
+ background:#101a13;color:white;font-size:16px;
+}
+label{font-size:13px;color:#aab5ad}
+.form-buttons{display:flex;gap:8px}
+.form-buttons button{flex:1}
+.hidden{display:none}
+</style>
+</head>
+<body>
+
+<h1>📚 Расписание</h1>
+<div class="sub" id="today"></div>
+
+<div class="card">
+ <div class="status" id="state">Загрузка...</div>
+ <div id="current">Добро пожаловать!</div>
+ <div class="status" id="next"></div>
+ <div id="timer">00:00</div>
+ <div class="status">Оставшееся время</div>
+ <div id="progress"><div id="bar"></div></div>
+</div>
+
+<div class="days" id="days"></div>
+
+<div class="card">
+ <div style="display:flex;justify-content:space-between;align-items:center">
+  <strong id="dayTitle">Уроки</strong>
+  <button class="green" onclick="showForm()">+ Добавить</button>
+ </div>
+ <div id="lessons"></div>
+</div>
+
+<div class="card hidden" id="editor">
+ <h3 id="formTitle">Новый урок</h3>
+ <label>Название урока</label>
+ <input id="lessonName" placeholder="Например: Математика">
+ <label>Время начала</label>
+ <input id="lessonStart" type="time">
+ <label>Продолжительность (минуты)</label>
+ <input id="lessonDuration" type="number" value="45" min="1">
+ <div class="form-buttons">
+  <button class="green" onclick="saveLesson()">Сохранить</button>
+  <button onclick="hideForm()">Отмена</button>
+ </div>
+</div>
+
+<script>
+const names=["Воскресенье","Понедельник","Вторник","Среда","Четверг","Пятница","Суббота"];
+const shortNames=["Вс","Пн","Вт","Ср","Чт","Пт","Сб"];
+
+const defaultLessons=[
+ {name:"Азербайджанский язык",start:"08:00",duration:45},
+ {name:"Физика",start:"08:50",duration:45},
+ {name:"Английский язык",start:"09:40",duration:45},
+ {name:"Математика",start:"10:35",duration:45},
+ {name:"История",start:"11:25",duration:45},
+ {name:"Русский язык",start:"12:20",duration:45}
+];
+
+let schedules=JSON.parse(localStorage.getItem("mySchedule")||"null");
+if(!schedules){
+ schedules={};
+ for(let i=0;i<7;i++) schedules[i]=JSON.parse(JSON.stringify(defaultLessons));
+}
+
+let selectedDay=new Date().getDay();
+let editIndex=-1;
+
+function saveData(){
+ localStorage.setItem("mySchedule",JSON.stringify(schedules));
+}
+
+function makeDays(){
+ const box=document.getElementById("days");
+ box.innerHTML="";
+ shortNames.forEach((name,i)=>{
+  const b=document.createElement("button");
+  b.className="day"+(i===selectedDay?" active":"");
+  b.textContent=name;
+  b.onclick=()=>{selectedDay=i;makeDays();render();};
+  box.appendChild(b);
+ });
+}
+
+function getLessons(){
+ return schedules[selectedDay].slice().sort((a,b)=>a.start.localeCompare(b.start));
+}
+
+function toMinutes(time){
+ const [h,m]=time.split(":").map(Number);
+ return h*60+m;
+}
+
+function render(){
+ document.getElementById("today").textContent=
+  new Date().toLocaleDateString("ru-RU",{day:"numeric",month:"long",year:"numeric"});
+ document.getElementById("dayTitle").textContent=names[selectedDay];
+ const box=document.getElementById("lessons");
+ box.innerHTML="";
+ const lessons=getLessons();
+
+ if(!lessons.length){
+  box.innerHTML='<p class="small">На этот день уроков пока нет.</p>';
+ }
+
+ lessons.forEach((lesson,index)=>{
+  const end=toMinutes(lesson.start)+Number(lesson.duration);
+  const endText=String(Math.floor(end/60)%24).padStart(2,"0")+":"+String(end%60).padStart(2,"0");
+  const div=document.createElement("div");
+  div.className="lesson";
+  div.innerHTML=`
+   <div>
+    <strong>${escapeHTML(lesson.name)}</strong>
+    <span class="small">${lesson.start} – ${endText} · ${lesson.duration} мин.</span>
+   </div>
+   <div class="actions">
+    <button onclick="editLesson(${index})">✏️</button>
+    <button onclick="deleteLesson(${index})">🗑</button>
+   </div>`;
+  box.appendChild(div);
+ });
+ updateTimer();
+}
+
+function escapeHTML(s){
+ return String(s).replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"
+ }[c]));
+}
+
+function updateTimer(){
+ const lessons=getLessons();
+ const now=new Date();
+ const current=now.getHours()*60+now.getMinutes()+now.getSeconds()/60;
+ let active=null,next=null;
+
+ for(const l of lessons){
+  const start=toMinutes(l.start);
+  const end=start+Number(l.duration);
+  if(current>=start && current<end){active={l,start,end};break;}
+  if(start>current && !next) next=l;
+ }
+
+ const state=document.getElementById("state");
+ const title=document.getElementById("current");
+ const nextText=document.getElementById("next");
+ const timer=document.getElementById("timer");
+ const bar=document.getElementById("bar");
+
+ if(active){
+  const left=Math.max(0,Math.ceil((active.end-current)*60));
+  state.textContent="🟢 ИДЁТ УРОК";
+  title.textContent=active.l.name;
+  nextText.textContent="Конец урока в "+formatTime(active.end);
+  timer.textContent=formatSeconds(left);
+  bar.style.width=((current-active.start)/(active.end-active.start)*100)+"%";
+ }else if(next){
+  const left=Math.max(0,Math.ceil((toMinutes(next.start)-current)*60));
+  state.textContent="☕ ПЕРЕМЕНА";
+  title.textContent="Следующий урок: "+next.name;
+  nextText.textContent="Начало в "+next.start;
+  timer.textContent=formatSeconds(left);
+  bar.style.width="0%";
+ }else{
+  state.textContent="🌙 УРОКИ ЗАКОНЧИЛИСЬ";
+  title.textContent="Хорошего отдыха!";
+  nextText.textContent="На сегодня больше уроков нет";
+  timer.textContent="00:00";
+  bar.style.width="0%";
+ }
+}
+
+function formatTime(min){
+ const n=((Math.floor(min)%1440)+1440)%1440;
+ return String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+}
+function formatSeconds(s){
+ return String(Math.floor(s/60)).padStart(2,"0")+":"+
+        String(s%60).padStart(2,"0");
+}
+
+function showForm(){
+ editIndex=-1;
+ document.getElementById("formTitle").textContent="Новый урок";
+ document.getElementById("lessonName").value="";
+ document.getElementById("lessonStart").value="08:00";
+ document.getElementById("lessonDuration").value=45;
+ document.getElementById("editor").classList.remove("hidden");
+}
+function hideForm(){
+ document.getElementById("editor").classList.add("hidden");
+}
+function editLesson(index){
+ const l=getLessons()[index];
+ editIndex=schedules[selectedDay].indexOf(l);
+ document.getElementById("formTitle").textContent="Изменить урок";
+ document.getElementById("lessonName").value=l.name;
+ document.getElementById("lessonStart").value=l.start;
+ document.getElementById("lessonDuration").value=l.duration;
+ document.getElementById("editor").classList.remove("hidden");
+}
+function saveLesson(){
+ const name=document.getElementById("lessonName").value.trim();
+ const start=document.getElementById("lessonStart").value;
+ const duration=Number(document.getElementById("lessonDuration").value);
+ if(!name||!start||!Number.isFinite(duration)||duration<1||duration>300){
+  alert("Проверь название, время и продолжительность урока.");
+  return;
+ }
+ const lesson={name,start,duration};
+ if(editIndex<0) schedules[selectedDay].push(lesson);
+ else schedules[selectedDay][editIndex]=lesson;
+ saveData();hideForm();render();
+}
+function deleteLesson(index){
+ if(!confirm("Удалить этот урок?"))return;
+ const l=getLessons()[index];
+ schedules[selectedDay]=schedules[selectedDay].filter(x=>x!==l);
+ saveData();render();
+}
+
+makeDays();
+render();
+setInterval(updateTimer,1000);
+</script>
+</body>
+</html>
